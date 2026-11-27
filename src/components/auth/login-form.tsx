@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { loginAction, forgotPasswordAction } from "@/lib/actions/auth";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff, Loader2, Sparkles, User, GraduationCap, Shield } from "lucide-react";
 import { toast } from "sonner";
 
 type Mode = "login" | "forgot";
@@ -13,6 +13,9 @@ export default function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  const [emailVal, setEmailVal] = useState("");
+  const [passVal, setPassVal] = useState("");
 
   function handleLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -39,6 +42,20 @@ export default function LoginForm() {
     });
   }
 
+  function quickFillDemo(role: "student" | "faculty" | "admin") {
+    if (role === "student") {
+      setEmailVal("student@apts.edu");
+      setPassVal("Student@2026!");
+    } else if (role === "faculty") {
+      setEmailVal("faculty@apts.edu");
+      setPassVal("Faculty@2026!");
+    } else {
+      setEmailVal("admin@apts.edu");
+      setPassVal("Admin@2026!");
+    }
+    setError(null);
+  }
+
   const inputClass =
     "w-full rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm text-white placeholder-white/30 outline-none transition focus:border-[#5E6AD2] focus:ring-1 focus:ring-[#5E6AD2] disabled:opacity-50";
 
@@ -63,6 +80,8 @@ export default function LoginForm() {
                 type="email"
                 autoComplete="email"
                 required
+                value={emailVal}
+                onChange={(e) => setEmailVal(e.target.value)}
                 placeholder="you@university.edu"
                 className={inputClass}
                 disabled={isPending}
@@ -89,6 +108,8 @@ export default function LoginForm() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="current-password"
                   required
+                  value={passVal}
+                  onChange={(e) => setPassVal(e.target.value)}
                   placeholder="••••••••"
                   className={inputClass + " pr-10"}
                   disabled={isPending}
@@ -123,6 +144,40 @@ export default function LoginForm() {
               )}
             </button>
           </form>
+
+          {/* Quick Demo Access Bar */}
+          <div className="mt-6 border-t border-white/10 pt-4">
+            <div className="mb-2 text-center text-[10px] font-semibold uppercase tracking-wider text-white/40 flex items-center justify-center gap-1.5">
+              <Sparkles size={11} className="text-[#5E6AD2]" />
+              Quick Demo Access
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => quickFillDemo("student")}
+                className="flex items-center justify-center gap-1.5 rounded border border-white/10 bg-white/5 py-1.5 text-center text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+              >
+                <User size={13} className="text-[#3B82F6]" />
+                <span>Student</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFillDemo("faculty")}
+                className="flex items-center justify-center gap-1.5 rounded border border-white/10 bg-white/5 py-1.5 text-center text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+              >
+                <GraduationCap size={13} className="text-[#10B981]" />
+                <span>Faculty</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => quickFillDemo("admin")}
+                className="flex items-center justify-center gap-1.5 rounded border border-white/10 bg-white/5 py-1.5 text-center text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white transition"
+              >
+                <Shield size={13} className="text-[#5E6AD2]" />
+                <span>Admin</span>
+              </button>
+            </div>
+          </div>
         </>
       ) : (
         <>
