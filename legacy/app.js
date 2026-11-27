@@ -486,6 +486,11 @@ class APTSClient {
     }
   }
 
+  quickDemoLogin(role = "student") {
+    this.openUnifiedAuthModal(role);
+    this.fillDemoAccount(role);
+  }
+
   fillDemoAccount(role) {
     if (role === "student") {
       this.setUnifiedRole("student");
