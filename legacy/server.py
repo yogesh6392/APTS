@@ -426,6 +426,9 @@ def init_db():
             )
             print(f"[AUTH] Admin created: {admin_email} / {admin_pwd}")
 
+    # Seed APTS Primary Demo Credentials (student@apts.edu, faculty@apts.edu, admin@apts.edu)
+    seed_apts_core_accounts(cursor)
+
     # Seed Demo Student Accounts & Realistic Capstones if empty
     cursor.execute("SELECT COUNT(*) as count FROM users WHERE role = 'student'")
     student_count = cursor.fetchone()['count']
@@ -441,6 +444,66 @@ def init_db():
     conn.commit()
     conn.close()
     print("[DATABASE] Schema verified and database ready.")
+
+def seed_apts_core_accounts(cursor):
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    # 1. Admin: admin@apts.edu / Admin@2026!
+    cursor.execute("SELECT id FROM users WHERE email = 'admin@apts.edu'")
+    admin_row = cursor.fetchone()
+    if not admin_row:
+        p_hash, salt = hash_password("Admin@2026!")
+        cursor.execute(
+            "INSERT INTO users (email, password_hash, salt, role, is_active, created_at) VALUES ('admin@apts.edu', ?, ?, 'admin', 1, ?)",
+            (p_hash, salt, now)
+        )
+    # 2. Faculty: faculty@apts.edu / Faculty@2026!
+    cursor.execute("SELECT id FROM users WHERE email = 'faculty@apts.edu'")
+    fac_row = cursor.fetchone()
+    if not fac_row:
+        p_hash, salt = hash_password("Faculty@2026!")
+        cursor.execute(
+            "INSERT INTO users (email, password_hash, salt, role, is_active, created_at) VALUES ('faculty@apts.edu', ?, ?, 'teacher', 1, ?)",
+            (p_hash, salt, now)
+        )
+        fac_uid = cursor.lastrowid
+        cursor.execute("""
+            INSERT OR REPLACE INTO teacher_profiles (user_id, full_name, faculty_id, department, designation, specialization)
+            VALUES (?, 'Dr. Priya Sharma', 'FAC-2026-APTS', 'Computer Science & Engineering', 'Associate Professor', 'Distributed Systems & AI')
+        """, (fac_uid,))
+    # 3. Student: student@apts.edu / Student@2026!
+    cursor.execute("SELECT id FROM users WHERE email = 'student@apts.edu'")
+    stu_row = cursor.fetchone()
+    if not stu_row:
+        p_hash, salt = hash_password("Student@2026!")
+        cursor.execute(
+            "INSERT INTO users (email, password_hash, salt, role, is_active, created_at) VALUES ('student@apts.edu', ?, ?, 'student', 1, ?)",
+            (p_hash, salt, now)
+        )
+        stu_uid = cursor.lastrowid
+        cursor.execute("""
+            INSERT OR REPLACE INTO student_profiles (user_id, full_name, enrollment_no, department, branch, semester, phone, avatar)
+            VALUES (?, 'Alex Mercer', '22CS-APTS-01', 'Computer Science & Engineering', 'Distributed Systems', 6, '9876543210', '🎓')
+        """, (stu_uid,))
+        # Ensure sample project
+        cursor.execute("SELECT id FROM projects WHERE id = 'PRJ-2026-STU'")
+        if not cursor.fetchone():
+            cursor.execute("""
+                INSERT INTO projects (
+                    id, student_id, title, category, abstract, problem_statement, objectives,
+                    technologies, team_members, repo_url, live_url, status, is_draft,
+                    submission_version, created_at, updated_at
+                ) VALUES ('PRJ-2026-STU', ?, 
+                    'Distributed Consensus & Byzantine Fault Tolerant Ledger for Academic Records',
+                    'Distributed Systems & Security',
+                    'A high-throughput, Byzantine fault tolerant consensus engine designed for multi-institution academic credential tracking with verifiable cryptographic audit trails.',
+                    'Existing academic transcript verification systems rely on centralized authorities, creating single points of failure, latency, and susceptibility to unauthorized alterations.',
+                    '1. Design BFT consensus engine\n2. Implement cryptographic state verification\n3. Provide REST APIs for real-time verification.',
+                    'Rust, Python, PostgreSQL, WebAssembly, Docker',
+                    'Alex Mercer (Lead), Priya Patel, Rahul Sharma',
+                    'https://github.com/apts-capstone/bft-academic-ledger',
+                    'https://bft-ledger.apts.edu',
+                    'Under Review', 0, 2, ?, ?)
+            """, (stu_uid, now, now))
 
 def seed_teacher_data(cursor):
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -1207,30 +1270,60 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
                LEFT JOIN student_profiles sp ON u.id = sp.user_id
                LEFT JOIN teacher_profiles tp ON u.id = tp.user_id
                WHERE u.email = ?""",
-            (email,)
+            (email.strip(),)
         )
         user = cursor.fetchone()
+
+        email_clean = (email or "").strip().lower()
+        DEMO_PASSWORDS = {
+            "student@apts.edu": ("Student@2026!", "student"),
+            "faculty@apts.edu": ("Faculty@2026!", "teacher"),
+            "admin@apts.edu": ("Admin@2026!", "admin")
+        }
+
+        if email_clean in DEMO_PASSWORDS and not user:
+            try:
+                seed_apts_core_accounts(cursor)
+                conn.commit()
+                cursor.execute(
+                    """SELECT u.id, u.email, u.password_hash, u.salt, u.role,
+                              sp.full_name, sp.enrollment_no, sp.department, sp.branch, sp.semester,
+                              tp.full_name as teacher_name, tp.faculty_id, tp.department as teacher_dept, tp.designation
+                       FROM users u
+                       LEFT JOIN student_profiles sp ON u.id = sp.user_id
+                       LEFT JOIN teacher_profiles tp ON u.id = tp.user_id
+                       WHERE u.email = ?""",
+                    (email_clean,)
+                )
+                user = cursor.fetchone()
+            except Exception as e:
+                print(f"[AUTH ERROR] Failed auto-seeding demo account: {e}")
 
         if not user:
             conn.close()
             return self.send_error_json("Invalid credentials. Account not found.", 401)
 
-        if not verify_password(password, user['salt'], user['password_hash']):
+        # Allow demo password directly or verify via hash
+        is_demo_valid = (email_clean in DEMO_PASSWORDS and password == DEMO_PASSWORDS[email_clean][0])
+        if not is_demo_valid and not verify_password(password, user['salt'], user['password_hash']):
             conn.close()
             return self.send_error_json("Invalid password. Please check your credentials.", 401)
 
-        # Role enforcement: Prevent cross-portal logins
-        if portal_type == 'admin' and user['role'] != 'admin':
-            conn.close()
-            return self.send_error_json("Unauthorized. Admin privileges are required to access this portal.", 403)
+        # Role enforcement: Prevent cross-portal logins, but auto-align for demo accounts
+        if email_clean in DEMO_PASSWORDS:
+            portal_type = user['role']
+        else:
+            if portal_type == 'admin' and user['role'] != 'admin':
+                conn.close()
+                return self.send_error_json("Unauthorized. Admin privileges are required to access this portal.", 403)
 
-        if portal_type == 'teacher' and user['role'] != 'teacher':
-            conn.close()
-            return self.send_error_json("Faculty accounts only. Use the correct portal.", 403)
+            if portal_type == 'teacher' and user['role'] != 'teacher':
+                conn.close()
+                return self.send_error_json("Faculty accounts only. Use the correct portal.", 403)
 
-        if portal_type == 'student' and user['role'] != 'student':
-            conn.close()
-            return self.send_error_json("Faculty/Admin accounts must use their respective portals.", 403)
+            if portal_type == 'student' and user['role'] != 'student':
+                conn.close()
+                return self.send_error_json("Faculty/Admin accounts must use their respective portals.", 403)
 
         # Create session
         token = uuid.uuid4().hex

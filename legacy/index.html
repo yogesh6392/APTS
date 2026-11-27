@@ -1498,10 +1498,32 @@
       </div>
       <div class="modal-body">
         <!-- Role Selector Segments -->
-        <div style="display: flex; gap: 4px; background: var(--bg-surface); padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-app); margin-bottom: 16px;">
+        <div style="display: flex; gap: 4px; background: var(--bg-surface); padding: 4px; border-radius: var(--radius-md); border: 1px solid var(--border-app); margin-bottom: 12px;">
           <button type="button" class="btn btn-quiet unified-role-btn active" id="btnRoleStudent" style="flex: 1; border: none; font-size: 12px; padding: 6px;" onclick="app.setUnifiedRole('student')">Student</button>
           <button type="button" class="btn btn-quiet unified-role-btn" id="btnRoleTeacher" style="flex: 1; border: none; font-size: 12px; padding: 6px;" onclick="app.setUnifiedRole('teacher')">Faculty Guide</button>
           <button type="button" class="btn btn-quiet unified-role-btn" id="btnRoleAdmin" style="flex: 1; border: none; font-size: 12px; padding: 6px;" onclick="app.setUnifiedRole('admin')">Administrator</button>
+        </div>
+
+        <!-- Quick Demo Credentials (1-Click Login) -->
+        <div style="margin-bottom: 14px; padding: 10px 12px; background: var(--bg-surface); border: 1px solid var(--border-app); border-radius: var(--radius-md);">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <span style="font-size: 11px; font-weight: 500; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;">Demo Accounts</span>
+            <span style="font-size: 10px; color: var(--accent); font-weight: 500;">1-Click Auto Fill</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;">
+            <button type="button" class="btn btn-quiet" style="font-size: 11px; padding: 6px 4px; border: 1px solid var(--border-app); border-radius: var(--radius-sm); display: flex; flex-direction: column; align-items: center; gap: 2px;" onclick="app.fillDemoAccount('student')">
+              <span style="font-weight: 600; color: var(--text-primary);">Student</span>
+              <span style="font-size: 9px; color: var(--text-muted);">student@apts.edu</span>
+            </button>
+            <button type="button" class="btn btn-quiet" style="font-size: 11px; padding: 6px 4px; border: 1px solid var(--border-app); border-radius: var(--radius-sm); display: flex; flex-direction: column; align-items: center; gap: 2px;" onclick="app.fillDemoAccount('teacher')">
+              <span style="font-weight: 600; color: var(--text-primary);">Faculty</span>
+              <span style="font-size: 9px; color: var(--text-muted);">faculty@apts.edu</span>
+            </button>
+            <button type="button" class="btn btn-quiet" style="font-size: 11px; padding: 6px 4px; border: 1px solid var(--border-app); border-radius: var(--radius-sm); display: flex; flex-direction: column; align-items: center; gap: 2px;" onclick="app.fillDemoAccount('admin')">
+              <span style="font-weight: 600; color: var(--text-primary);">Admin</span>
+              <span style="font-size: 9px; color: var(--text-muted);">admin@apts.edu</span>
+            </button>
+          </div>
         </div>
 
         <form id="unifiedLoginForm" onsubmit="app.handleUnifiedLogin(event)">

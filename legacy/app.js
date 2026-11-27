@@ -470,20 +470,46 @@ class APTSClient {
 
     if (role === "student") {
       if (emailLabel) emailLabel.innerText = "Institutional Email *";
-      if (emailInput) emailInput.placeholder = "aarav.patel@student.univ.edu";
+      if (emailInput) emailInput.placeholder = "student@apts.edu";
       if (regPrompt) regPrompt.style.display = "block";
       if (submitBtn) submitBtn.innerText = "Sign in to Student Portal \u2192";
     } else if (role === "teacher") {
       if (emailLabel) emailLabel.innerText = "Faculty Institutional Email *";
-      if (emailInput) emailInput.placeholder = "sarah.jenkins@univ.edu";
+      if (emailInput) emailInput.placeholder = "faculty@apts.edu";
       if (regPrompt) regPrompt.style.display = "none";
       if (submitBtn) submitBtn.innerText = "Sign in to Faculty Portal \u2192";
     } else {
       if (emailLabel) emailLabel.innerText = "Administrator Email *";
-      if (emailInput) emailInput.placeholder = "admin@univ.edu";
+      if (emailInput) emailInput.placeholder = "admin@apts.edu";
       if (regPrompt) regPrompt.style.display = "none";
       if (submitBtn) submitBtn.innerText = "Sign in to Admin Command \u2192";
     }
+  }
+
+  fillDemoAccount(role) {
+    if (role === "student") {
+      this.setUnifiedRole("student");
+      const emailInput = document.getElementById("unifiedEmail");
+      const passInput = document.getElementById("unifiedPassword");
+      if (emailInput) emailInput.value = "student@apts.edu";
+      if (passInput) passInput.value = "Student@2026!";
+    } else if (role === "teacher") {
+      this.setUnifiedRole("teacher");
+      const emailInput = document.getElementById("unifiedEmail");
+      const passInput = document.getElementById("unifiedPassword");
+      if (emailInput) emailInput.value = "faculty@apts.edu";
+      if (passInput) passInput.value = "Faculty@2026!";
+    } else if (role === "admin") {
+      this.setUnifiedRole("admin");
+      const emailInput = document.getElementById("unifiedEmail");
+      const passInput = document.getElementById("unifiedPassword");
+      if (emailInput) emailInput.value = "admin@apts.edu";
+      if (passInput) passInput.value = "Admin@2026!";
+    }
+    setTimeout(() => {
+      const submitBtn = document.getElementById("btnUnifiedLoginSubmit");
+      if (submitBtn) submitBtn.click();
+    }, 120);
   }
 
   async handleUnifiedLogin(e) {
