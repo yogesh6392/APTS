@@ -1,96 +1,147 @@
-# EduProject • Student Project Management & Faculty Evaluation Platform
+# APTS — Student Project Management & Evaluation Platform
 
-**Degree Program:** Bachelor of Technology (B.Tech) Capstone Evaluation System  
-**Institution:** Faculty of Engineering & Technology • Department of Computer Science & Engineering  
-**Application URL:** [http://localhost:3000/](http://localhost:3000/)  
+A modern, Linear-inspired capstone project lifecycle and accreditation governance platform built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **shadcn/ui**, **Framer Motion**, and **PostgreSQL (Neon / Supabase)** with **Drizzle ORM**.
 
 ---
 
-## 🚀 Overview
+## 1. Architectural Highlights
 
-**EduProject** is a production-grade, full-stack Student Project Submission, Revision Provenance, and Faculty Evaluation Platform designed for engineering colleges and universities.
-
-It eliminates the critical failure modes of conventional academic project tracking:
-1. **Multi-Version Revision Provenance Ledger:** Eliminates project duplication when students make revisions (`v1 &rarr; v2 &rarr; vn`), maintaining an immutable revision history under a single canonical project ID.
-2. **Phase-Gate Governance Stepper:** Enforces an active 7-stage lifecycle (*Draft &rarr; Submitted &rarr; Under Review &rarr; Changes Requested &rarr; Resubmitted &rarr; Approved for Viva &rarr; Graded*).
-3. **Automated 100-Mark Rubric Evaluator:** 7 standardized criteria with automatic aggregate scoring, letter-grade determination (`A+`, `A`, `B+`, `B`, `C`), and mandatory qualitative feedback fields.
-4. **Queue Isolation:** Faculty review queue strictly isolates pending reviews and filters out graded or rejected submissions.
-5. **Pure CSS Tech Grid Background:** Elegant `#080F1D` dark navy interface with subtle CSS grid lines (`36px × 36px`) and cyan radial glows. Zero unwanted physics controllers.
-6. **Zero Browser Native Alerts:** Completely eliminates disruptive browser `alert()` and `prompt()` popups, utilizing sleek inline modal prompts and custom notifications.
+- **Modern Full-Stack Architecture**: Next.js 15 App Router with React Server Components (RSC) and Server Actions.
+- **Server-Enforced RBAC Middleware**: Strict role-based routing (`/student`, `/teacher`, `/admin`) enforced at the server level via NextAuth v5 session middleware.
+- **Linear.app Design System**: Inter typography (13–14px body, 600 weight headings), neutral dark palette (`#08090A` / `#101113`) with single accent `#5E6AD2`, 1px subtle borders, dense tables (36–40px rows), and small colored status dots (no badges, zero emojis).
+- **Global Command Palette**: `Cmd/Ctrl+K` for instant command execution, plus keyboard shortcuts (`C` for new submission, `G` then `D` for dashboard).
+- **100-Mark Accreditation Rubric**: Standardized 7-criterion rubric (Problem 15, Implementation 25, Innovation 15, Documentation 15, UI/UX 10, Presentation 10, Completeness 10) dynamically loaded from settings. Empty until project evaluation begins.
+- **Version Provenance Ledger**: Automated provenance tracking (`v1`, `v2`, `v3`) with student changelogs and guide directives.
+- **Hosted Postgres**: Clean relational schema with Drizzle ORM, zero SQLite serverless concurrency/file-lock issues.
 
 ---
 
-## 🌐 Live Access & Credentials
+## 2. Environment Variables
 
-- **Local Web Server:** `http://localhost:3000/`
+Create `.env.local` in the project root:
 
-### Portal Routes & Direct Navigation
-- **Student Portal:** `#/student/login` | `#/student/register` | `#/student/dashboard`
-- **Teacher / Guide Portal:** `#/teacher/login` | `#/teacher/dashboard`
-- **Admin / Faculty Command:** `#/admin/login` | `#/admin/dashboard`
+```env
+# Database (Neon / Supabase Serverless Postgres)
+DATABASE_URL="postgresql://user:password@ep-xxx.us-east-2.aws.neon.tech/apts?sslmode=require"
 
-### Default User Credentials
-| Role | Portal URL | Email Address | Password | Permissions |
-| :--- | :--- | :--- | :--- | :--- |
-| **Student** | `#/student/login` | `aarav.patel@student.univ.edu` | `Student@2026!` | Submit projects, multi-version resubmissions, milestone tracking, view grades |
-| **Teacher / Guide** | `#/teacher/login` | `teacher@univ.edu` | `Teacher@2026!` | Supervise assigned students, review deliverables, request revisions, 100-mark rubric grading |
-| **Administrator / HOD** | `#/admin/login` | `admin@univ.edu` | `Admin@2026!` | Manage students & teachers, guide assignments, cohort analytics, accreditation export |
+# NextAuth v5 Configuration
+AUTH_SECRET="your-32-byte-secret-key-here"
+AUTH_URL="http://localhost:3000"
 
----
-
-## 🛠️ Technology Stack
-
-- **Frontend:** HTML5 Semantic Markup, Modern Responsive CSS3 (Custom Variables, Flexbox, Grid), Vanilla ES6+ Object-Oriented Architecture (`APTSClient`). Zero heavy frontend dependencies.
-- **Backend:** Python 3 Standard Library (`http.server`, `urllib.parse`, `hashlib`, `json`, `sqlite3`). Lightweight, highly portable, instant startup.
-- **Database:** SQLite3 with WAL (Write-Ahead Logging), Foreign Key enforcement, and ACID transaction safety (`portal.db`).
-- **Visualizations:** Pure inline SVG rendering for status distribution, criterion radar breakdown, and timeline velocity.
-
----
-
-## 📁 Project Structure
-
-```
-├── app.js                          # Client SPA controller (ES6 class APTSClient)
-├── index.html                      # Semantic UI structure, modals, templates
-├── styles.css                      # Design system, CSS grid, dark navy theme (#080F1D)
-├── server.py                       # RESTful backend API & HTTP file server
-├── portal.db                       # Relational database (SQLite3)
-├── portal.db.bak                   # Verified database backup
-├── migrate_db.py                   # DB migration & deduplication script
-├── test_e2e_full.py                # 41-point comprehensive automated E2E test suite
-├── .env.example                    # Environment configuration template
-├── uploads/                        # Document & PPT artifact repository
-└── docs/
-    └── college-submission/
-        ├── PROJECT_REPORT.md       # Comprehensive 28-section academic project report
-        ├── SYSTEM_ARCHITECTURE.md  # 3-Tier architecture & Mermaid diagrams
-        ├── USER_MANUAL.md          # Step-by-step student and faculty user manuals
-        └── TEST_CASES_AND_VALIDATION.md # 30+ formal test cases & verification matrix
+# App
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+NODE_ENV="development"
 ```
 
----
-
-## 🧪 Automated Testing
-
-Execute the test suites covering all 3 roles, authentication, RBAC, file uploads, provenance deduplication, 100-mark rubric grading, guide assignment, and CSV export:
-
+To generate `AUTH_SECRET`:
 ```bash
-# 1. 3-Role (Student, Teacher, Admin) RBAC & Assignment Lifecycle Suite:
-python test_three_roles_full.py
-# Result: 32/32 Tests Passed (100.0%)
-
-# 2. Comprehensive E2E System Verification Suite:
-python test_e2e_full.py
-# Result: 41/41 Tests Passed (100.0%)
+openssl rand -base64 32
 ```
-*Total Verification: 73/73 Tests Passed (100.0%) with Zero Failures.*
 
 ---
 
-## 📖 Academic Documentation
+## 3. Database Migration & Seeding
 
-Comprehensive submission documentation is pre-compiled under `docs/college-submission/`:
-- **Full Capstone Report:** [`docs/college-submission/PROJECT_REPORT.md`](file:///c:/Users/ASUS/OneDrive/Documents/OOTS/docs/college-submission/PROJECT_REPORT.md)
-- **System Architecture & Diagrams:** [`docs/college-submission/SYSTEM_ARCHITECTURE.md`](file:///c:/Users/ASUS/OneDrive/Documents/OOTS/docs/college-submission/SYSTEM_ARCHITECTURE.md)
-- **Student & Faculty User Manual:** [`docs/college-submission/USER_MANUAL.md`](file:///c:/Users/ASUS/OneDrive/Documents/OOTS/docs/college-submission/USER_MANUAL.md)
-- **Test Cases & Traceability Matrix:** [`docs/college-submission/TEST_CASES_AND_VALIDATION.md`](file:///c:/Users/ASUS/OneDrive/Documents/OOTS/docs/college-submission/TEST_CASES_AND_VALIDATION.md)
+1. **Install dependencies**:
+   ```bash
+   pnpm install
+   ```
+
+2. **Generate and push Drizzle migrations**:
+   ```bash
+   pnpm db:generate
+   pnpm db:migrate
+   ```
+
+3. **Seed database**:
+   - In **development** mode (`NODE_ENV=development`): Seeds the root admin (`admin@univ.edu`), a demo faculty guide (`faculty.guide@univ.edu`), a demo student (`candidate.student@univ.edu`), and an initial project with milestones.
+   - In **production** mode (`NODE_ENV=production`): Seeds **only** the root administrator. No demo accounts or personal data are ever created in production.
+   ```bash
+   pnpm db:seed
+   ```
+
+---
+
+## 4. Phase-by-Phase Changelog
+
+### Phase 1: Authentication & Postgres Migration
+- **Fixed Sign-In Failure**: Eliminated read-only SQLite serverless filesystem errors by migrating to hosted Postgres via Drizzle ORM.
+- **Real Routes**: Replaced hash-based routing (`#/student/...`) with real server-rendered paths: `/login`, `/register`, `/student`, `/teacher`, and `/admin`.
+- **Server Middleware**: Enforced RBAC at `src/middleware.ts` — requests to `/student`, `/teacher`, or `/admin` are verified server-side. Unauthorized users are immediately redirected.
+- **Single Sign-In Entrypoint**: One "Sign in" button; user's role is detected upon credential authentication and directed to their respective workspace.
+- **Security & Hygiene**: Bcrypt 12-round hashing, in-memory IP rate limiting, and session timeout. Removed all demo buttons and hardcoded personal data from production source code.
+
+### Phase 2: Linear.app Design System
+- **Typography & Color**: Inter font stack, 13px base size, neutral dark background (`#08090A` / `#101113`) with single `#5E6AD2` accent and light theme toggle.
+- **Icons & Micro-interactions**: 100% Lucide 16px icons. Zero emojis. 120ms transitions, 1px subtle borders, 6–8px border radius.
+- **Status Representation**: Small colored dots (`Draft`, `Submitted`, `In Review`, `Changes Requested`, `Approved`, `Graded`).
+- **Dense Data Display**: Row heights calibrated to 36–40px with inline actions and CSV export.
+- **Navigation**: 220px collapsible sidebar, breadcrumb topbar, and `Cmd/Ctrl+K` command palette.
+
+### Phase 3: Interactive Landing Page
+- **Hero & Live Stepper**: Headline, subline, single CTA, and an animated 7-stage status stepper cycling smoothly.
+- **Real Metrics**: Factual counters (7 stages, 100 marks, 3 roles, unlimited versions) replacing unverified marketing numbers.
+- **Live Rubric Calculator**: Interactive 7-slider preview showing how the 100-mark rubric computes aggregate scores and grades.
+- **Interactive Bento & FAQ**: Responsive feature cards and accessible FAQ accordion.
+
+### Phase 4: Realistic Student Portal
+- **Dashboard**: Countdown to next milestone, current capstone status pill, latest supervisor directive, upcoming viva card, and max 3 KPI cards.
+- **Proposal-First Workflow**: Synopsis submission required before development clearance.
+- **Provenance & Resubmission**: Version history (`v1`, `v2`, `v3`) with changelog and timestamped diff notes.
+- **Weekly Progress Logs**: Effort recording (hours spent, work done, blockers) with inline mentor feedback.
+- **Discussion Thread**: Per-project comment box for continuous guide collaboration.
+- **Pre-Submit Checklist & Upload**: File type/size validation (<50MB) and drag-and-drop zone with progress animation.
+
+### Phase 5: Faculty Guide & Admin Portals
+- **Merged Projects Directory**: Replaced isolated review pages with one unified `Projects` page featuring filter tabs (`All`, `Submitted`, `Under Review`, `Changes Requested`, `Approved`, `Graded`), live search, and CSV export.
+- **Configurable 100-Mark Rubric**: Loaded dynamically from institutional settings (`institution_settings` table), empty by default until project evaluation starts.
+- **Data Consistency**: Unified faculty profiles (single faculty name per account), uniform rubric labeling.
+- **Admin Governance**: Student management (activate, suspend, reset password), faculty roster, institution settings, and status audit trail.
+
+---
+
+## 5. Verification Checklist (All 3 Roles)
+
+### Student Role
+- [x] Navigate to `/login`, enter candidate credentials (`candidate.student@univ.edu` / `Student@2026!`).
+- [x] Server redirects to `/student` workspace. Attempting to access `/admin` or `/teacher` triggers HTTP 307 redirect back to `/student`.
+- [x] Dashboard displays next milestone countdown, current project status dot, and logged hours.
+- [x] Draft and submit a project proposal with drag-and-drop document upload.
+- [x] Submit weekly progress log and view supervisor remarks.
+- [x] Resubmit version (`v2`) when revisions are requested.
+
+### Faculty Guide Role
+- [x] Navigate to `/login`, enter faculty credentials (`faculty.guide@univ.edu` / `Teacher@2026!`).
+- [x] Server detects teacher role and redirects to `/teacher` workspace.
+- [x] Projects review queue displays all submitted capstones with filter tabs.
+- [x] Click "Review" to move project to `Under Review`.
+- [x] Open Rubric Evaluator: 7 criteria load empty by default (0/100). Adjust scores and verify aggregate grade calculation (`Grade A+` at 90+).
+- [x] Publish grade or save draft. Verify published grade appears in student's dashboard.
+
+### Administrator Role
+- [x] Navigate to `/login`, enter admin credentials (`admin@univ.edu` / `Admin@2026!`).
+- [x] Server routes directly to `/admin` command center.
+- [x] Dashboard displays cohort metrics, workflow stage distribution, and grade distribution.
+- [x] Students page allows account deactivation, reactivation, and password resets.
+- [x] Projects page allows filtering and CSV export.
+- [x] Institution settings page updates college name, degree programs, and submission deadlines.
+- [x] Audit log displays complete history of status changes with timestamps and user roles.
+
+---
+
+## 6. Vercel Deployment Guide
+
+1. Push your code to GitHub:
+   ```bash
+   git add -A
+   git commit -m "feat: complete Next.js full-stack rebuild of APTS"
+   git push origin main
+   ```
+2. Open your [Vercel Dashboard](https://vercel.com/) and import the repository.
+3. Vercel will automatically detect **Next.js**.
+4. In **Project Settings > Environment Variables**, add:
+   - `DATABASE_URL`: Connection string from Neon Postgres.
+   - `AUTH_SECRET`: Random 32-character secret (`openssl rand -base64 32`).
+   - `AUTH_URL`: Your Vercel production URL (e.g. `https://apts-eight.vercel.app`).
+   - `NODE_ENV`: `production`.
+5. Click **Deploy**. Vercel will run `next build` and deploy the App Router serverless endpoints.
