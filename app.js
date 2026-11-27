@@ -16,8 +16,15 @@ class APTSClient {
     this.projectsCache = [];
     this.selectedProjectId = null;
     this.institutionSettings = null;
+    this.unifiedRole = "student";
+    this.adminFilterStatus = "all";
+    this.teacherFilterStatus = "all";
+    this.gKeyPressed = false;
+    this.gKeyTimeout = null;
 
     this.initTheme();
+    this.initKeyboardShortcuts();
+    setTimeout(() => this.setupFileUploadDropZone(), 500);
     window.addEventListener("hashchange", () => this.handleRoute());
     if (window.location.hash) {
       this.handleRoute();
@@ -288,6 +295,540 @@ class APTSClient {
     this.currentUser = null;
     this.showToast("Logged out successfully");
     this.showLanding();
+  }
+
+
+  // ==========================================================================
+  // LINEAR STATUS PILL RENDERER
+  // ==========================================================================
+  renderStatusPill(status) {
+    if (!status) status = "Draft";
+    const slug = status.toLowerCase().replace(/\s+/g, '-');
+    return `<span class="status-pill status-${slug}"><span class="status-dot"></span>${status}</span>`;
+  }
+
+  // ==========================================================================
+  // KEYBOARD SHORTCUTS & COMMAND PALETTE
+  // ==========================================================================
+  initKeyboardShortcuts() {
+    window.addEventListener("keydown", (e) => {
+      const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : "";
+      const isInput = activeTag === "input" || activeTag === "textarea" || activeTag === "select" || (document.activeElement && document.activeElement.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        this.toggleCommandPalette();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        this.closeModals();
+        this.closeCommandPalette();
+        return;
+      }
+
+      if (isInput) return;
+
+      // 'c' or 'C' triggers new project submission (in student view)
+      if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (this.currentUser && this.currentUser.role === "student") {
+          e.preventDefault();
+          this.switchStudentTab("sTabSubmit");
+          this.showToast("Keyboard shortcut: New Submission (C)");
+        }
+      }
+
+      // 'g' followed by 'd' triggers dashboard
+      if (e.key.toLowerCase() === "g" && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        this.gKeyPressed = true;
+        clearTimeout(this.gKeyTimeout);
+        this.gKeyTimeout = setTimeout(() => { this.gKeyPressed = false; }, 1200);
+      } else if (e.key.toLowerCase() === "d" && this.gKeyPressed) {
+        this.gKeyPressed = false;
+        if (this.currentUser) {
+          if (this.currentUser.role === "student") this.switchStudentTab("sTabDashboard");
+          else if (this.currentUser.role === "teacher") this.switchTeacherTab("tTabDashboard");
+          else if (this.currentUser.role === "admin") this.switchAdminTab("aTabDashboard");
+          this.showToast("Navigated to Dashboard (G -> D)");
+        }
+      }
+    });
+  }
+
+  toggleCommandPalette() {
+    const pal = document.getElementById("commandPaletteModal");
+    if (!pal) return;
+    if (pal.classList.contains("open")) {
+      this.closeCommandPalette();
+    } else {
+      this.openCommandPalette();
+    }
+  }
+
+  openCommandPalette() {
+    const pal = document.getElementById("commandPaletteModal");
+    if (!pal) return;
+    pal.classList.add("open");
+    const input = document.getElementById("commandPaletteInput");
+    if (input) {
+      input.value = "";
+      input.focus();
+    }
+    this.renderCommandPaletteItems("");
+  }
+
+  closeCommandPalette() {
+    const pal = document.getElementById("commandPaletteModal");
+    if (pal) pal.classList.remove("open");
+  }
+
+  filterCommandPalette(query) {
+    this.renderCommandPaletteItems((query || "").trim().toLowerCase());
+  }
+
+  renderCommandPaletteItems(filter = "") {
+    const list = document.getElementById("commandPaletteList");
+    if (!list) return;
+
+    const commands = [
+      { id: "new_proj", title: "New Project Submission", desc: "Submit capstone project proposal and deliverables", kbd: "C", action: () => { this.switchStudentTab("sTabSubmit"); } },
+      { id: "dash", title: "Go to Dashboard", desc: "View metrics, timeline, and deadlines", kbd: "G D", action: () => {
+        if (this.currentUser && this.currentUser.role === "student") this.switchStudentTab("sTabDashboard");
+        else if (this.currentUser && this.currentUser.role === "teacher") this.switchTeacherTab("tTabDashboard");
+        else if (this.currentUser && this.currentUser.role === "admin") this.switchAdminTab("aTabDashboard");
+      } },
+      { id: "proj_list", title: "Browse Projects", desc: "View all capstones in the unified directory", kbd: "P", action: () => {
+        if (this.currentUser && this.currentUser.role === "student") this.switchStudentTab("sTabProjects");
+        else if (this.currentUser && this.currentUser.role === "teacher") this.switchTeacherTab("tTabProjects");
+        else if (this.currentUser && this.currentUser.role === "admin") this.switchAdminTab("aTabProjects");
+      } },
+      { id: "tracking", title: "Milestone Tracking & Stepper", desc: "Inspect current stages, feedback, and history", kbd: "T", action: () => { this.switchStudentTab("sTabTracking"); } },
+      { id: "logs", title: "Weekly Progress Logs", desc: "Submit weekly progress hours and guide feedback", kbd: "W", action: () => { this.switchStudentTab("sTabLogs"); } },
+      { id: "eval", title: "100-Mark Rubric Evaluation", desc: "Access standardized evaluation rubric", kbd: "E", action: () => {
+        if (this.currentUser && this.currentUser.role === "teacher") this.switchTeacherTab("tTabEvaluation");
+        else if (this.currentUser && this.currentUser.role === "admin") this.switchAdminTab("aTabEvaluation");
+        else this.switchStudentTab("sTabFeedback");
+      } },
+      { id: "theme", title: "Toggle Dark / Light Theme", desc: "Switch interface appearance", kbd: "", action: () => { this.toggleTheme(); } },
+      { id: "signin", title: "Sign in / Switch Role", desc: "Open unified login dialog", kbd: "", action: () => { this.openUnifiedAuthModal(); } },
+      { id: "signout", title: "Sign Out", desc: "End session and return to landing page", kbd: "", action: () => { this.logout(); } }
+    ];
+
+    const matched = commands.filter(c => !filter || c.title.toLowerCase().includes(filter) || c.desc.toLowerCase().includes(filter));
+
+    if (matched.length === 0) {
+      list.innerHTML = `<div style="padding: 24px 16px; text-align: center; color: var(--text-muted); font-size: 13px;">No commands matching "${filter}"</div>`;
+      return;
+    }
+
+    list.innerHTML = matched.map((item, idx) => `
+      <div class="command-palette-item ${idx === 0 ? 'selected' : ''}" onclick="app.executeCommand('${item.id}')">
+        <div>
+          <div class="command-title">${item.title}</div>
+          <div class="command-desc">${item.desc}</div>
+        </div>
+        ${item.kbd ? `<kbd>${item.kbd}</kbd>` : ''}
+      </div>
+    `).join("");
+
+    this._paletteCommands = matched;
+  }
+
+  executeCommand(id) {
+    this.closeCommandPalette();
+    const cmd = (this._paletteCommands || []).find(c => c.id === id);
+    if (cmd && typeof cmd.action === "function") {
+      cmd.action();
+    }
+  }
+
+  // ==========================================================================
+  // UNIFIED AUTH MODAL & FORGOT PASSWORD
+  // ==========================================================================
+  openUnifiedAuthModal(role = "student") {
+    this.closeModals();
+    this.setUnifiedRole(role);
+    const m = document.getElementById("unifiedAuthModal");
+    if (m) m.classList.add("open");
+  }
+
+  closeUnifiedAuthModal() {
+    const m = document.getElementById("unifiedAuthModal");
+    if (m) m.classList.remove("open");
+  }
+
+  setUnifiedRole(role) {
+    this.unifiedRole = role;
+    document.querySelectorAll(".unified-role-btn").forEach(b => b.classList.remove("active"));
+    const activeBtn = document.getElementById(role === "student" ? "btnRoleStudent" : (role === "teacher" ? "btnRoleTeacher" : "btnRoleAdmin"));
+    if (activeBtn) activeBtn.classList.add("active");
+
+    const emailLabel = document.getElementById("unifiedEmailLabel");
+    const emailInput = document.getElementById("unifiedEmail");
+    const regPrompt = document.getElementById("unifiedRegistrationPrompt");
+    const submitBtn = document.getElementById("btnUnifiedLoginSubmit");
+
+    if (role === "student") {
+      if (emailLabel) emailLabel.innerText = "Institutional Email *";
+      if (emailInput) emailInput.placeholder = "aarav.patel@student.univ.edu";
+      if (regPrompt) regPrompt.style.display = "block";
+      if (submitBtn) submitBtn.innerText = "Sign in to Student Portal \u2192";
+    } else if (role === "teacher") {
+      if (emailLabel) emailLabel.innerText = "Faculty Institutional Email *";
+      if (emailInput) emailInput.placeholder = "sarah.jenkins@univ.edu";
+      if (regPrompt) regPrompt.style.display = "none";
+      if (submitBtn) submitBtn.innerText = "Sign in to Faculty Portal \u2192";
+    } else {
+      if (emailLabel) emailLabel.innerText = "Administrator Email *";
+      if (emailInput) emailInput.placeholder = "admin@univ.edu";
+      if (regPrompt) regPrompt.style.display = "none";
+      if (submitBtn) submitBtn.innerText = "Sign in to Admin Command \u2192";
+    }
+  }
+
+  async handleUnifiedLogin(e) {
+    if (e) e.preventDefault();
+    const emailInput = document.getElementById("unifiedEmail");
+    const passInput = document.getElementById("unifiedPassword");
+    const email = emailInput ? emailInput.value.trim() : "";
+    const password = passInput ? passInput.value : "";
+
+    if (!email || !password) {
+      this.showToast("Please provide your institutional email and password.");
+      return;
+    }
+
+    try {
+      const res = await this.apiRequest("/api/auth/login", "POST", {
+        email,
+        password,
+        portal_type: this.unifiedRole || "student"
+      });
+
+      if (res.success && res.token) {
+        this.token = res.token;
+        localStorage.setItem("apts_token", res.token);
+        this.currentUser = res.user;
+        this.closeModals();
+        this.showToast(`Authenticated as ${res.user.full_name || res.user.email}`);
+
+        if (res.user.role === "student") {
+          window.location.hash = "/student/dashboard";
+          this.showStudentPortal();
+        } else if (res.user.role === "teacher") {
+          window.location.hash = "/teacher/dashboard";
+          this.showTeacherPortal();
+        } else {
+          window.location.hash = "/admin/dashboard";
+          this.showAdminPortal();
+        }
+      }
+    } catch (err) {
+      this.showToast(err.message || "Authentication failed. Check credentials.");
+    }
+  }
+
+  async promptForgotPassword() {
+    const emailInput = document.getElementById("unifiedEmail");
+    const email = emailInput ? emailInput.value.trim() : "";
+    if (!email) {
+      this.showToast("Enter your email address above first, then click Forgot.");
+      if (emailInput) emailInput.focus();
+      return;
+    }
+
+    try {
+      const res = await this.apiRequest("/api/auth/forgot-password", "POST", { email });
+      if (res.success) {
+        this.showToast(res.message || "Password reset instructions dispatched to your institutional address.");
+      } else {
+        this.showToast(res.error || "Unable to request password reset.");
+      }
+    } catch (e) {
+      this.showToast("Reset request failed: " + (e.message || "network error"));
+    }
+  }
+
+  // ==========================================================================
+  // MERGED PROJECTS FILTER TABS (ADMIN & TEACHER)
+  // ==========================================================================
+  setAdminProjectTabFilter(status, btn) {
+    this.adminFilterStatus = status;
+    document.querySelectorAll("#adminProjectsFilterBar .filter-tab-btn").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    this.filterAdminProjectsTable();
+  }
+
+  filterAdminProjectsTable() {
+    const searchInput = document.getElementById("adminProjectsSearchInput");
+    const query = (searchInput ? searchInput.value : "").toLowerCase();
+    const rows = document.querySelectorAll("#adminAllProjectsTable tr");
+    rows.forEach(row => {
+      const statusAttr = row.getAttribute("data-status") || "";
+      const text = row.innerText.toLowerCase();
+      const matchesSearch = !query || text.includes(query);
+      const matchesFilter = this.adminFilterStatus === "all" || (statusAttr && statusAttr.toLowerCase() === this.adminFilterStatus.toLowerCase());
+      row.style.display = (matchesSearch && matchesFilter) ? "" : "none";
+    });
+  }
+
+  setTeacherProjectTabFilter(status, btn) {
+    this.teacherFilterStatus = status;
+    document.querySelectorAll("#teacherProjectsFilterBar .filter-tab-btn").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    this.filterTeacherProjectsTable();
+  }
+
+  filterTeacherProjectsTable() {
+    const searchInput = document.getElementById("teacherProjectsSearchInput");
+    const query = (searchInput ? searchInput.value : "").toLowerCase();
+    const rows = document.querySelectorAll("#teacherProjectsTable tr");
+    rows.forEach(row => {
+      const statusAttr = row.getAttribute("data-status") || "";
+      const text = row.innerText.toLowerCase();
+      const matchesSearch = !query || text.includes(query);
+      const matchesFilter = this.teacherFilterStatus === "all" || (statusAttr && statusAttr.toLowerCase() === this.teacherFilterStatus.toLowerCase());
+      row.style.display = (matchesSearch && matchesFilter) ? "" : "none";
+    });
+  }
+
+  // ==========================================================================
+  // WEEKLY PROGRESS LOGS & COMMENTS & VIVA
+  // ==========================================================================
+  async loadWeeklyLogs(projectId) {
+    const container = document.getElementById("weeklyLogsContainer");
+    if (!container) return;
+    try {
+      const res = await this.apiRequest(`/api/projects/${projectId}/weekly-logs`);
+      if (!res || !res.success || !res.logs || res.logs.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state-card" style="padding: 24px; text-align: center;">
+            <div style="font-size: 13px; font-weight: 500; margin-bottom: 4px;">No progress logs recorded yet</div>
+            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">Submit weekly progress logs to record hours and receive mentor feedback.</div>
+            <button class="btn btn-quiet" onclick="app.showAddLogForm()">Log First Week &rarr;</button>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = res.logs.map(log => `
+        <div class="card" style="margin-bottom: 12px; padding: 14px 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+            <div style="font-weight: 600; font-size: 13px;">Week ${log.week_number} Progress Report</div>
+            <div style="font-size: 11px; color: var(--text-muted);">${log.hours_spent} hours &bull; ${new Date(log.created_at).toLocaleDateString()}</div>
+          </div>
+          <div style="font-size: 12px; color: var(--text-main); margin-bottom: 8px; line-height: 1.5;">${log.work_done}</div>
+          ${log.blockers ? `<div style="font-size: 11px; color: var(--status-changes); margin-bottom: 8px;"><strong>Blockers:</strong> ${log.blockers}</div>` : ''}
+          ${log.guide_feedback ? `
+            <div style="background: var(--bg-surface-raised); border-left: 2px solid var(--accent); padding: 8px 12px; border-radius: 4px; font-size: 12px; margin-top: 8px;">
+              <strong style="color: var(--accent);">Guide Feedback:</strong> ${log.guide_feedback}
+            </div>
+          ` : `<div style="font-size: 11px; color: var(--text-muted); font-style: italic;">Awaiting guide review</div>`}
+        </div>
+      `).join("");
+    } catch (e) {
+      container.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">Failed to load logs.</div>`;
+    }
+  }
+
+  showAddLogForm() {
+    const box = document.getElementById("addLogFormBox");
+    if (box) box.style.display = "block";
+  }
+
+  hideAddLogForm() {
+    const box = document.getElementById("addLogFormBox");
+    if (box) box.style.display = "none";
+  }
+
+  async handleWeeklyLogSubmit(e) {
+    if (e) e.preventDefault();
+    const pid = this.selectedProjectId || (this.projectsCache[0] ? this.projectsCache[0].id : null);
+    if (!pid) {
+      this.showToast("Select a project first to record progress logs.");
+      return;
+    }
+
+    const week_number = parseInt(document.getElementById("logWeekNumber")?.value || "1");
+    const hours_spent = parseFloat(document.getElementById("logHoursSpent")?.value || "0");
+    const work_done = (document.getElementById("logWorkDone")?.value || "").trim();
+    const blockers = (document.getElementById("logBlockers")?.value || "").trim();
+
+    if (!work_done) {
+      this.showToast("Please detail the work completed this week.");
+      return;
+    }
+
+    try {
+      const res = await this.apiRequest(`/api/projects/${pid}/weekly-logs`, "POST", {
+        week_number,
+        hours_spent,
+        work_done,
+        blockers
+      });
+
+      if (res && res.success) {
+        this.showToast("Weekly progress log submitted successfully.");
+        this.hideAddLogForm();
+        document.getElementById("weeklyLogForm")?.reset();
+        this.loadWeeklyLogs(pid);
+      } else {
+        this.showToast(res?.error || "Error recording weekly log.");
+      }
+    } catch (err) {
+      this.showToast(err.message || "Network error submitting log.");
+    }
+  }
+
+  async loadProjectComments(projectId) {
+    const thread = document.getElementById("projectCommentsList");
+    if (!thread) return;
+    try {
+      const res = await this.apiRequest(`/api/projects/${projectId}/comments`);
+      if (!res || !res.success || !res.comments || res.comments.length === 0) {
+        thread.innerHTML = `<div style="padding: 16px; text-align: center; color: var(--text-muted); font-size: 12px;">No comments yet. Start a discussion with your faculty guide.</div>`;
+        return;
+      }
+
+      thread.innerHTML = res.comments.map(c => `
+        <div style="padding: 10px 12px; border-bottom: 1px solid var(--border-app); font-size: 12px;">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
+            <span style="font-weight: 600; color: ${c.author_role === 'teacher' ? 'var(--accent)' : 'var(--text-main)'};">
+              ${c.author_name} ${c.author_role === 'teacher' ? '(Guide)' : ''}
+            </span>
+            <span style="font-size: 11px; color: var(--text-muted);">${new Date(c.created_at).toLocaleString()}</span>
+          </div>
+          <div style="color: var(--text-main); line-height: 1.4;">${c.content}</div>
+        </div>
+      `).join("");
+    } catch (e) {
+      thread.innerHTML = `<div style="color: var(--text-muted); font-size: 12px;">Failed to load comments.</div>`;
+    }
+  }
+
+  async handlePostComment(e) {
+    if (e) e.preventDefault();
+    const pid = this.selectedProjectId || (this.projectsCache[0] ? this.projectsCache[0].id : null);
+    if (!pid) {
+      this.showToast("Select a project first to post feedback.");
+      return;
+    }
+
+    const input = document.getElementById("projectCommentInput");
+    const content = input ? input.value.trim() : "";
+    if (!content) return;
+
+    try {
+      const res = await this.apiRequest(`/api/projects/${pid}/comments`, "POST", { content });
+      if (res && res.success) {
+        if (input) input.value = "";
+        this.loadProjectComments(pid);
+        this.showToast("Comment posted to discussion thread.");
+      } else {
+        this.showToast(res?.error || "Error posting comment.");
+      }
+    } catch (err) {
+      this.showToast(err.message || "Failed to post comment.");
+    }
+  }
+
+  async loadVivaSchedule(projectId) {
+    const card = document.getElementById("studentVivaCard");
+    if (!card) return;
+    try {
+      const res = await this.apiRequest(`/api/projects/${projectId}/viva`);
+      if (res && res.success && res.viva) {
+        card.style.display = "block";
+        const v = res.viva;
+        const d = document.getElementById("vivaDateDisplay");
+        const t = document.getElementById("vivaTimeDisplay");
+        const ven = document.getElementById("vivaVenueDisplay");
+        const notes = document.getElementById("vivaNotesDisplay");
+        if (d) d.innerText = v.scheduled_date || "To be announced";
+        if (t) t.innerText = v.scheduled_time || "--:--";
+        if (ven) ven.innerText = v.venue || "Examination Hall";
+        if (notes) notes.innerText = v.evaluator_notes || "Prepare slide deck and demonstration.";
+      } else {
+        card.style.display = "none";
+      }
+    } catch (e) {
+      card.style.display = "none";
+    }
+  }
+
+  // ==========================================================================
+  // DRAG & DROP FILE UPLOAD & PRE-SUBMIT VALIDATION
+  // ==========================================================================
+  setupFileUploadDropZone() {
+    const dropZone = document.getElementById("fileDropZone");
+    const fileInput = document.getElementById("subDocFile");
+    if (!dropZone || !fileInput) return;
+
+    ["dragenter", "dragover"].forEach(name => {
+      dropZone.addEventListener(name, (e) => {
+        e.preventDefault();
+        dropZone.classList.add("drag-over");
+      });
+    });
+
+    ["dragleave", "drop"].forEach(name => {
+      dropZone.addEventListener(name, (e) => {
+        e.preventDefault();
+        dropZone.classList.remove("drag-over");
+      });
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        fileInput.files = e.dataTransfer.files;
+        this.handleFileValidation(fileInput.files[0]);
+      }
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        this.handleFileValidation(e.target.files[0]);
+      }
+    });
+  }
+
+  handleFileValidation(file) {
+    if (!file) return;
+    const maxSize = 50 * 1024 * 1024;
+    const allowed = [".pdf", ".zip", ".docx", ".tar.gz", ".tar"];
+    const ext = "." + file.name.split(".").pop().toLowerCase();
+
+    const sizeOk = file.size <= maxSize;
+    const formatOk = allowed.includes(ext) || file.type.includes("pdf") || file.type.includes("zip");
+
+    const sizeItem = document.getElementById("chkFileSize");
+    const fmtItem = document.getElementById("chkFormat");
+    if (sizeItem) sizeItem.className = sizeOk ? "checklist-item checked" : "checklist-item warning";
+    if (fmtItem) fmtItem.className = formatOk ? "checklist-item checked" : "checklist-item warning";
+
+    if (!formatOk) {
+      this.showToast(`Invalid file type ${ext}. Allowed formats: PDF, ZIP, DOCX.`);
+      return;
+    }
+    if (!sizeOk) {
+      this.showToast("File exceeds 50MB maximum threshold.");
+      return;
+    }
+
+    const nameEl = document.getElementById("selectedFileName");
+    if (nameEl) nameEl.innerText = `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`;
+
+    const progWrap = document.getElementById("uploadProgressWrap");
+    const progFill = document.getElementById("uploadProgressBarFill");
+    if (progWrap && progFill) {
+      progWrap.style.display = "block";
+      progFill.style.width = "0%";
+      setTimeout(() => { progFill.style.width = "50%"; }, 80);
+      setTimeout(() => { progFill.style.width = "100%"; }, 240);
+      setTimeout(() => { progWrap.style.display = "none"; }, 800);
+    }
+    this.showToast(`Attached: ${file.name}`);
   }
 
   // ==========================================================================
@@ -596,7 +1137,7 @@ class APTSClient {
 
       const res = await this.apiRequest("/api/student/projects", "POST", payload);
       if (res.success) {
-        this.showToast(`✅ ${res.message} (Reference ID: ${res.project_id})`, "success");
+        this.showToast(`${res.message} (Reference ID: ${res.project_id})`, "success");
         document.getElementById("projectSubmissionForm").reset();
         await this.loadStudentProjects();
         this.selectedProjectId = res.project_id;
@@ -625,7 +1166,12 @@ class APTSClient {
     `).join("");
 
     const targetId = this.selectedProjectId || (this.projectsCache[0] ? this.projectsCache[0].id : null);
-    if (targetId) this.loadProjectTracking(targetId);
+    if (targetId) {
+      this.loadProjectTracking(targetId);
+      this.loadWeeklyLogs(targetId);
+      this.loadProjectComments(targetId);
+      this.loadVivaSchedule(targetId);
+    }
   }
 
   viewProjectTracking(id) {
@@ -718,7 +1264,7 @@ class APTSClient {
           gradeCard.style.display = "block";
           gradeCard.innerHTML = `
             <div style="background: var(--bg-surface); border: 1px solid var(--border-app); border-radius: var(--radius-md); padding: 1rem 1.25rem; display: flex; align-items: center; gap: 1rem;">
-              <span style="font-size: 1.5rem;">⏳</span>
+              <span style="font-size: 1.5rem;"></span>
               <div>
                 <div style="font-weight: 700; font-size: 0.9rem;">Evaluation In Progress</div>
                 <div style="font-size: 0.8rem; color: var(--text-secondary);">Faculty evaluation panel has not published final 100-mark scores yet. Status: <strong>${p.status}</strong></div>
@@ -787,7 +1333,7 @@ class APTSClient {
         } else {
           chartC.innerHTML = `
             <div style="text-align: center; padding: 2rem 1rem; color: var(--text-muted);">
-              <div style="font-size: 1.5rem; margin-bottom: 0.5rem;">📊</div>
+              <div style="font-size: 1.5rem; margin-bottom: 0.5rem;"></div>
               <div style="font-size: 0.85rem;">Marks chart will populate once faculty publishes evaluation.</div>
               <div style="font-size: 0.75rem; margin-top: 0.25rem;">Standard 100-mark rubric: 15 + 25 + 15 + 15 + 10 + 10 + 10</div>
             </div>
@@ -824,7 +1370,7 @@ class APTSClient {
                 <span style="font-size: 0.7rem; color: var(--text-muted);">${new Date(v.submitted_at).toLocaleDateString()}</span>
               </div>
               <div style="color: var(--text-secondary); font-size: 0.75rem; margin-top: 3px;">${v.changelog || 'Project submission snapshot'}</div>
-              ${v.doc_file ? `<a href="${v.doc_file}" target="_blank" style="font-size: 0.725rem; color: var(--brand-blue); text-decoration: none; margin-top: 4px; display: inline-block;">📄 Spec PDF</a>` : ''}
+              ${v.doc_file ? `<a href="${v.doc_file}" target="_blank" style="font-size: 0.725rem; color: var(--brand-blue); text-decoration: none; margin-top: 4px; display: inline-block;"> Spec PDF</a>` : ''}
             </div>
           `).join("");
         }
@@ -838,16 +1384,16 @@ class APTSClient {
           feedbackPanel.innerHTML = `
             <div class="card-panel" style="border-color: rgba(0, 212, 255, 0.3);">
               <div class="card-panel-header">
-                <div class="card-panel-title"><span>💬</span> E. Faculty Evaluation Feedback</div>
+                <div class="card-panel-title"><span></span> E. Faculty Evaluation Feedback</div>
                 <span class="status-pill status-approved">Official Feedback</span>
               </div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem;">
                 <div style="background: var(--bg-surface); padding: 1rem; border-radius: var(--radius-md);">
-                  <strong style="color: var(--accent-emerald); font-size: 0.8rem; display: block; margin-bottom: 0.35rem;">✓ Identified Strengths</strong>
+                  <strong style="color: var(--accent-emerald); font-size: 0.8rem; display: block; margin-bottom: 0.35rem;">Identified Strengths</strong>
                   <div style="font-size: 0.85rem; color: var(--text-secondary);">${evalData.strengths || "Strong architectural design and clear methodology."}</div>
                 </div>
                 <div style="background: var(--bg-surface); padding: 1rem; border-radius: var(--radius-md);">
-                  <strong style="color: var(--accent-amber); font-size: 0.8rem; display: block; margin-bottom: 0.35rem;">⚠ Weaknesses &amp; Improvements</strong>
+                  <strong style="color: var(--accent-amber); font-size: 0.8rem; display: block; margin-bottom: 0.35rem;"> Weaknesses &amp; Improvements</strong>
                   <div style="font-size: 0.85rem; color: var(--text-secondary);">${evalData.weaknesses || evalData.recommended_improvements || "Maintain test coverage and complete edge case benchmarks."}</div>
                 </div>
               </div>
@@ -989,7 +1535,7 @@ class APTSClient {
       if (!evalData) {
         container.innerHTML = `
           <div style="text-align: center; padding: 3rem 1rem; color: var(--text-muted);">
-            <div style="font-size: 2.5rem; margin-bottom: 0.75rem;">⏳</div>
+            <div style="font-size: 2.5rem; margin-bottom: 0.75rem;"></div>
             <h3>Evaluation Pending Publication</h3>
             <p style="max-width: 500px; margin: 0.5rem auto;">
               The faculty evaluation committee has not published final marks for this capstone yet. Marks and feedback will appear here immediately once verified.
@@ -1233,7 +1779,7 @@ class APTSClient {
           <span style="font-size:0.75rem; color: var(--text-muted);">${s.branch} · Sem ${s.semester} ${s.section ? `(${s.section})` : ''}</span>
         </td>
         <td>
-          ${s.assigned_teacher ? `<span style="color: #10B981; font-weight: 600;">👨‍🏫 ${s.assigned_teacher}</span>` : `<span style="color: var(--text-muted); font-size: 0.8rem;">Unassigned</span>`}
+          ${s.assigned_teacher ? `<span style="color: #10B981; font-weight: 600;">${s.assigned_teacher}</span>` : `<span style="color: var(--text-muted); font-size: 0.8rem;">Unassigned</span>`}
         </td>
         <td>
           <span class="badge-counter">${s.total_projects || 0}</span>
@@ -1468,7 +2014,7 @@ class APTSClient {
             ${a.project_title ? `<strong>${a.project_title}</strong><br><span style="font-size:0.75rem; color:var(--text-muted);">${a.project_id} · ${a.project_status}</span>` : '<span style="color:var(--text-muted); font-size:0.8rem;">All Cohort Projects</span>'}
           </td>
           <td>
-            ${a.deadline ? `<span style="color: var(--status-warning); font-size: 0.85rem; font-weight: 600;">📅 ${a.deadline}</span>` : '<span style="color:var(--text-muted); font-size:0.8rem;">Open</span>'}
+            ${a.deadline ? `<span style="color: var(--status-warning); font-size: 0.85rem; font-weight: 600;">${a.deadline}</span>` : '<span style="color:var(--text-muted); font-size:0.8rem;">Open</span>'}
           </td>
           <td>
             <span class="badge ${a.status === 'Active' ? 'badge-success' : 'badge-danger'}">${a.status}</span>
@@ -1758,7 +2304,7 @@ class APTSClient {
           <td>${s.email}</td>
           <td>${s.department} (${s.branch}) · Sem ${s.semester}</td>
           <td><span class="badge-counter">${s.total_projects || 0}</span></td>
-          <td>${s.deadline ? `<span style="color: var(--status-warning); font-weight:600;">📅 ${s.deadline}</span>` : '<span style="color:var(--text-muted);">Open</span>'}</td>
+          <td>${s.deadline ? `<span style="color: var(--status-warning); font-weight:600;">${s.deadline}</span>` : '<span style="color:var(--text-muted);">Open</span>'}</td>
           <td><span style="font-size: 0.8rem; color: var(--text-muted);">${s.assignment_notes || 'Major Capstone Guidance'}</span></td>
         </tr>
       `).join("");
@@ -1788,16 +2334,16 @@ class APTSClient {
           <td>
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
               <button class="btn btn-quiet" style="font-size: 0.72rem; padding: 3px 8px;" onclick="app.teacherStartReview('${p.id}')">
-                🔍 Review
+                Review
               </button>
               <button class="btn btn-quiet" style="font-size: 0.72rem; padding: 3px 8px; color: var(--status-warning);" onclick="app.teacherPromptChanges('${p.id}')">
-                ✏️ Changes
+                Changes
               </button>
               <button class="btn btn-quiet" style="font-size: 0.72rem; padding: 3px 8px; color: var(--status-success);" onclick="app.teacherApprove('${p.id}')">
-                ✓ Approve
+                Approve
               </button>
               <button class="btn btn-purple" style="font-size: 0.72rem; padding: 3px 8px;" onclick="app.loadTeacherEvaluationView('${p.id}')">
-                ★ Grade
+                Grade
               </button>
             </div>
           </td>
@@ -1865,7 +2411,7 @@ class APTSClient {
           <td>
             <div style="display: flex; gap: 0.35rem;">
               <button class="btn btn-purple" style="font-size: 0.72rem; padding: 3px 8px;" onclick="app.loadTeacherEvaluationView('${p.id}')">
-                ★ Rubric Evaluation
+                Rubric Evaluation
               </button>
               <button class="btn btn-quiet" style="font-size: 0.72rem; padding: 3px 8px; color: var(--status-success);" onclick="app.teacherApprove('${p.id}')">
                 Approve
@@ -1980,10 +2526,10 @@ class APTSClient {
 
           <div style="display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 1rem;">
             <button type="submit" class="btn btn-quiet" onclick="app._teacherEvalPublish = false;">
-              💾 Save Draft Evaluation
+              Save Draft Evaluation
             </button>
             <button type="submit" class="btn btn-purple" onclick="app._teacherEvalPublish = true;">
-              ★ Publish Official Grade
+              Publish Official Grade
             </button>
           </div>
         </form>
@@ -2178,7 +2724,7 @@ class APTSClient {
       card.innerHTML = `
         <div style="display: flex; gap: 1.5rem; align-items: center; margin-bottom: 2rem;">
           <div style="font-size: 3rem; background: rgba(16, 185, 129, 0.15); border-radius: var(--radius-full); width: 80px; height: 80px; display: flex; align-items: center; justify-content: center;">
-            👨‍🏫
+            
           </div>
           <div>
             <h2 style="margin: 0;">${p.full_name}</h2>
@@ -2325,20 +2871,20 @@ class APTSClient {
         </div>
 
         <div style="display: flex; gap: 0.75rem; margin-bottom: 1.5rem; flex-wrap: wrap;">
-          ${p.repo_url ? `<a href="${p.repo_url}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">📦 View GitHub Code</a>` : ''}
-          ${p.live_url ? `<a href="${p.live_url}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">🌐 Live Demonstration</a>` : ''}
-          ${p.doc_file ? `<a href="${p.doc_file}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">📄 Spec Document (PDF)</a>` : '<button class="btn btn-quiet" style="font-size: 0.8rem;" onclick="app.showToast(\'No PDF uploaded\')">📄 No Spec Document</button>'}
-          ${p.presentation_file ? `<a href="${p.presentation_file}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">📊 Presentation PPT</a>` : ''}
+          ${p.repo_url ? `<a href="${p.repo_url}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">View GitHub Code</a>` : ''}
+          ${p.live_url ? `<a href="${p.live_url}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;">Live Demonstration</a>` : ''}
+          ${p.doc_file ? `<a href="${p.doc_file}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;"> Spec Document (PDF)</a>` : '<button class="btn btn-quiet" style="font-size: 0.8rem;" onclick="app.showToast(\'No PDF uploaded\')"> No Spec Document</button>'}
+          ${p.presentation_file ? `<a href="${p.presentation_file}" target="_blank" class="btn btn-quiet" style="font-size: 0.8rem;"> Presentation PPT</a>` : ''}
         </div>
 
         <div style="border-top: 1px solid var(--border-app); padding-top: 1.25rem;">
           <h4 style="margin-bottom: 0.75rem;">Faculty Governance Actions</h4>
           <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
-            <button class="btn btn-emerald" onclick="app.adminSetStatus('${p.id}', 'Under Review', 'Faculty technical review initiated')">🔍 Start Review (Under Review)</button>
-            <button class="btn btn-primary" onclick="app.adminSetStatus('${p.id}', 'Approved', 'Capstone approved for Viva Voce examination')">✓ Accept &amp; Approve for Viva</button>
+            <button class="btn btn-emerald" onclick="app.adminSetStatus('${p.id}', 'Under Review', 'Faculty technical review initiated')">Start Review (Under Review)</button>
+            <button class="btn btn-primary" onclick="app.adminSetStatus('${p.id}', 'Approved', 'Capstone approved for Viva Voce examination')">Accept &amp; Approve for Viva</button>
             <button class="btn btn-purple" onclick="app.adminPromptChanges('${p.id}')">↺ Request Changes / Improvements</button>
-            <button class="btn btn-quiet" style="color: var(--accent-rose);" onclick="app.adminPromptReject('${p.id}')">✕ Reject Project</button>
-            <button class="btn btn-purple" style="margin-left: auto;" onclick="app.closeModals(); app.loadProjectIntoRubric('${p.id}'); app.switchAdminTab('aTabEvaluation');">★ Grade 100-Mark Rubric</button>
+            <button class="btn btn-quiet" style="color: var(--accent-rose);" onclick="app.adminPromptReject('${p.id}')">Reject Project</button>
+            <button class="btn btn-purple" style="margin-left: auto;" onclick="app.closeModals(); app.loadProjectIntoRubric('${p.id}'); app.switchAdminTab('aTabEvaluation');">Grade 100-Mark Rubric</button>
           </div>
         </div>
       `;
@@ -2831,7 +3377,7 @@ class APTSClient {
 
     const toast = document.createElement("div");
     toast.className = "toast-msg";
-    toast.innerHTML = `<span>⚡</span> ${msg}`;
+    toast.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg> <span>${msg}</span>`;
     container.appendChild(toast);
 
     setTimeout(() => {

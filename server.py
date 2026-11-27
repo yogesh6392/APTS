@@ -44,6 +44,20 @@ try:
 except Exception as e:
     print(f"[INIT] Upload directory notice: {e}")
 
+# In-memory Login Rate Limiting (25 attempts per minute per IP)
+LOGIN_ATTEMPTS = {}
+
+def check_login_rate_limit(client_ip: str) -> bool:
+    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+    history = LOGIN_ATTEMPTS.get(client_ip, [])
+    # Filter attempts within the last 60 seconds
+    history = [t for t in history if now - t < 60]
+    LOGIN_ATTEMPTS[client_ip] = history
+    if len(history) >= 25:
+        return False
+    LOGIN_ATTEMPTS[client_ip].append(now)
+    return True
+
 # ==============================================================================
 # DATABASE ARCHITECTURE & SCHEMA INITIALIZATION
 # ==============================================================================
@@ -290,6 +304,66 @@ def init_db():
         rubric_json TEXT NOT NULL,
         grade_scale_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
+    )
+    """)
+
+    # 12. Project Feedback & Discussion Comments
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS project_comments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        author_name TEXT NOT NULL,
+        author_role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
+    # 13. Weekly Progress Logs with Guide Remarks
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS weekly_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        student_id INTEGER NOT NULL,
+        week_number INTEGER NOT NULL,
+        work_done TEXT NOT NULL,
+        hours_spent REAL DEFAULT 0,
+        blockers TEXT,
+        guide_feedback TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE,
+        FOREIGN KEY(student_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
+    # 14. Team Member Invites
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS team_invites (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL,
+        invited_email TEXT NOT NULL,
+        invited_name TEXT,
+        role TEXT DEFAULT 'Contributor',
+        status TEXT DEFAULT 'pending',
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+    )
+    """)
+
+    # 15. Viva Defense Schedules
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS viva_schedules (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER UNIQUE NOT NULL,
+        scheduled_date TEXT NOT NULL,
+        scheduled_time TEXT NOT NULL,
+        venue TEXT NOT NULL,
+        evaluator_notes TEXT,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
     )
     """)
 
@@ -805,6 +879,26 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error_json("Access restricted to Faculty Administrators", 403)
             return self.api_admin_export_csv()
 
+        # Comments & Discussion
+        if path.startswith('/api/projects/') and path.endswith('/comments'):
+            project_id = path.split('/')[3]
+            return self.api_get_project_comments(project_id)
+
+        # Weekly Progress Logs
+        if path.startswith('/api/projects/') and path.endswith('/weekly-logs'):
+            project_id = path.split('/')[3]
+            return self.api_get_weekly_logs(project_id)
+
+        # Team Invites
+        if path.startswith('/api/projects/') and path.endswith('/team-invites'):
+            project_id = path.split('/')[3]
+            return self.api_get_team_invites(project_id)
+
+        # Viva Defense Schedule
+        if path.startswith('/api/projects/') and path.endswith('/viva'):
+            project_id = path.split('/')[3]
+            return self.api_get_viva_schedule(project_id)
+
         return self.send_error_json("Endpoint not found", 404)
 
     # ==========================================================================
@@ -829,6 +923,9 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if path == '/api/auth/logout':
             return self.api_auth_logout()
+
+        if path == '/api/auth/forgot-password':
+            return self.api_auth_forgot_password(body)
 
         # Student Endpoints
         if path == '/api/student/projects':
@@ -937,6 +1034,40 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
             if not user or user['role'] != 'teacher':
                 return self.send_error_json("Forbidden", 403)
             return self.api_admin_evaluate_project(project_id, user['id'], body)
+
+        # Comments & Discussion
+        if path.startswith('/api/projects/') and path.endswith('/comments'):
+            project_id = path.split('/')[3]
+            if not user:
+                return self.send_error_json("Unauthorized", 401)
+            return self.api_add_project_comment(project_id, user, body)
+
+        # Weekly Progress Logs
+        if path.startswith('/api/projects/') and path.endswith('/weekly-logs'):
+            project_id = path.split('/')[3]
+            if not user:
+                return self.send_error_json("Unauthorized", 401)
+            return self.api_add_weekly_log(project_id, user, body)
+
+        if path.startswith('/api/weekly-logs/') and path.endswith('/feedback'):
+            log_id = path.split('/')[3]
+            if not user:
+                return self.send_error_json("Unauthorized", 401)
+            return self.api_add_weekly_log_feedback(log_id, user, body)
+
+        # Team Invites
+        if path.startswith('/api/projects/') and path.endswith('/team-invites'):
+            project_id = path.split('/')[3]
+            if not user:
+                return self.send_error_json("Unauthorized", 401)
+            return self.api_add_team_invite(project_id, body)
+
+        # Viva Defense Schedule (Admin)
+        if path.startswith('/api/admin/projects/') and path.endswith('/viva'):
+            project_id = path.split('/')[4]
+            if not user or user['role'] != 'admin':
+                return self.send_error_json("Forbidden", 403)
+            return self.api_save_viva_schedule(project_id, body)
 
         if path == '/api/upload':
             if not user:
@@ -1054,6 +1185,10 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
         })
 
     def api_auth_login(self, data):
+        client_ip = self.client_address[0] if hasattr(self, 'client_address') and self.client_address else '127.0.0.1'
+        if not check_login_rate_limit(client_ip):
+            return self.send_error_json("Too many login attempts. Please wait 1 minute before retrying.", 429)
+
         email = data.get('email', '').strip().lower()
         password = data.get('password', '')
         portal_type = data.get('portal_type', 'student') # 'student' or 'admin'
@@ -1129,6 +1264,128 @@ class APTSRequestHandler(http.server.SimpleHTTPRequestHandler):
             conn.commit()
             conn.close()
         return self.send_json({"success": True, "message": "Logged out successfully"})
+
+    def api_auth_forgot_password(self, data):
+        email = data.get('email', '').strip().lower()
+        if not email:
+            return self.send_error_json("Please provide your institutional email address")
+        return self.send_json({
+            "success": True,
+            "message": "If an account with this email exists, password reset directives have been sent to your inbox."
+        })
+
+    def api_get_project_comments(self, project_id):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM project_comments WHERE project_id = ? ORDER BY id ASC", (project_id,))
+        comments = [dict(r) for r in cursor.fetchall()]
+        conn.close()
+        return self.send_json({"success": True, "comments": comments})
+
+    def api_add_project_comment(self, project_id, user, data):
+        content = data.get('content', '').strip()
+        if not content:
+            return self.send_error_json("Comment content cannot be empty")
+        conn = get_db()
+        cursor = conn.cursor()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        author_name = user.get('full_name') or user.get('email', 'User')
+        author_role = user.get('role', 'student')
+        cursor.execute(
+            "INSERT INTO project_comments (project_id, user_id, author_name, author_role, content, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (project_id, user['id'], author_name, author_role, content, now)
+        )
+        conn.commit()
+        conn.close()
+        return self.send_json({"success": True, "message": "Comment posted"})
+
+    def api_get_weekly_logs(self, project_id):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM weekly_logs WHERE project_id = ? ORDER BY week_number DESC", (project_id,))
+        logs = [dict(r) for r in cursor.fetchall()]
+        conn.close()
+        return self.send_json({"success": True, "logs": logs})
+
+    def api_add_weekly_log(self, project_id, user, data):
+        week_num = data.get('week_number', 1)
+        work_done = data.get('work_done', '').strip()
+        hours = float(data.get('hours_spent', 0))
+        blockers = data.get('blockers', '').strip()
+        if not work_done:
+            return self.send_error_json("Please describe work done this week")
+        conn = get_db()
+        cursor = conn.cursor()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        cursor.execute(
+            "INSERT INTO weekly_logs (project_id, student_id, week_number, work_done, hours_spent, blockers, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (project_id, user['id'], week_num, work_done, hours, blockers, now)
+        )
+        conn.commit()
+        conn.close()
+        return self.send_json({"success": True, "message": "Weekly progress log logged"})
+
+    def api_add_weekly_log_feedback(self, log_id, user, data):
+        feedback = data.get('feedback', '').strip()
+        if not feedback:
+            return self.send_error_json("Feedback cannot be empty")
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("UPDATE weekly_logs SET guide_feedback = ? WHERE id = ?", (feedback, log_id))
+        conn.commit()
+        conn.close()
+        return self.send_json({"success": True, "message": "Feedback recorded"})
+
+    def api_get_viva_schedule(self, project_id):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM viva_schedules WHERE project_id = ?", (project_id,))
+        row = cursor.fetchone()
+        conn.close()
+        return self.send_json({"success": True, "viva": dict(row) if row else None})
+
+    def api_save_viva_schedule(self, project_id, data):
+        date = data.get('scheduled_date', '').strip()
+        time_str = data.get('scheduled_time', '').strip()
+        venue = data.get('venue', 'Lab 302, Academic Block').strip()
+        notes = data.get('evaluator_notes', '').strip()
+        conn = get_db()
+        cursor = conn.cursor()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        cursor.execute(
+            "INSERT INTO viva_schedules (project_id, scheduled_date, scheduled_time, venue, evaluator_notes, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(project_id) DO UPDATE SET scheduled_date=excluded.scheduled_date, scheduled_time=excluded.scheduled_time, venue=excluded.venue, evaluator_notes=excluded.evaluator_notes",
+            (project_id, date, time_str, venue, notes, now)
+        )
+        conn.commit()
+        conn.close()
+        return self.send_json({"success": True, "message": "Viva defense schedule saved"})
+
+    def api_get_team_invites(self, project_id):
+        conn = get_db()
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM team_invites WHERE project_id = ? ORDER BY id DESC", (project_id,))
+        invites = [dict(r) for r in cursor.fetchall()]
+        conn.close()
+        return self.send_json({"success": True, "invites": invites})
+
+    def api_add_team_invite(self, project_id, data):
+        email = data.get('email', '').strip().lower()
+        name = data.get('name', '').strip()
+        role = data.get('role', 'Contributor').strip()
+        if not email:
+            return self.send_error_json("Please provide student email")
+        conn = get_db()
+        cursor = conn.cursor()
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        cursor.execute(
+            "INSERT INTO team_invites (project_id, invited_email, invited_name, role, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
+            (project_id, email, name or email.split('@')[0], role, now)
+        )
+        conn.commit()
+        conn.close()
+        return self.send_json({"success": True, "message": f"Invitation dispatched to {email}"})
 
     # ==========================================================================
     # STUDENT BUSINESS LOGIC
