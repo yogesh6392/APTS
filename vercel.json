@@ -1,13 +1,18 @@
 {
   "version": 2,
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "portal.db"
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.py"
+      "destination": "/api/index.py?__path__=$1"
     },
     {
       "source": "/uploads/(.*)",
-      "destination": "/api/index.py"
+      "destination": "/api/index.py?__path__=uploads/$1"
     }
   ]
 }

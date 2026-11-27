@@ -6,6 +6,7 @@ import os
 import sys
 import traceback
 import json
+import urllib.parse
 
 # Ensure project root is in sys.path
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,20 +28,34 @@ class handler(APTSRequestHandler):
         super().__init__(*args, **kwargs)
 
     def _normalize_path(self):
-        # In Vercel serverless, requests may be rewritten. Check headers for original client URI.
-        real_uri = (
-            self.headers.get('x-forwarded-uri') or
-            self.headers.get('x-matched-path') or
-            self.headers.get('x-original-uri')
-        )
-        if real_uri:
-            self.path = real_uri
-        elif '/api/index.py' in self.path or self.path == '/api':
-            if '?' in self.path:
-                import urllib.parse
-                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                if 'path' in qs:
-                    self.path = '/api/' + qs['path'][0].lstrip('/')
+        """
+        Extract the canonical API path whether rewritten by Vercel via
+        query parameter (__path__), headers, or path string directly.
+        """
+        raw_path = self.path or "/"
+        parsed = urllib.parse.urlparse(raw_path)
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        # 1. Deterministic query param passed from vercel.json rewrite: /api/index.py?__path__=$1
+        if '__path__' in qs:
+            clean_path = '/api/' + qs['__path__'][0].lstrip('/')
+            # Reconstruct query without __path__
+            remaining_qs = {k: v for k, v in qs.items() if k != '__path__'}
+            new_query = urllib.parse.urlencode(remaining_qs, doseq=True)
+            self.path = f"{clean_path}?{new_query}" if new_query else clean_path
+            return
+
+        # 2. Check headers for original client URI (ignoring internal script name)
+        for h in ('x-forwarded-uri', 'x-matched-path', 'x-original-uri', 'x-real-path'):
+            hdr_val = self.headers.get(h)
+            if hdr_val and not hdr_val.endswith('.py') and '/api/' in hdr_val:
+                self.path = hdr_val
+                return
+
+        # 3. Direct path fallback
+        if parsed.path == '/api' or parsed.path.endswith('/index.py'):
+            if 'path' in qs:
+                self.path = '/api/' + qs['path'][0].lstrip('/')
 
     def do_GET(self):
         try:

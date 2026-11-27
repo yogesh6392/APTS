@@ -24,19 +24,25 @@ PORT = 3000
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Vercel Serverless compatibility: use /tmp for writable SQLite and uploads
-if os.environ.get("VERCEL"):
+if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or not os.access(BASE_DIR, os.W_OK):
     DB_FILE = "/tmp/portal.db"
     UPLOAD_DIR = "/tmp/uploads"
     if not os.path.exists(DB_FILE):
         src_db = os.path.join(BASE_DIR, "portal.db")
         if os.path.exists(src_db):
             import shutil
-            shutil.copyfile(src_db, DB_FILE)
+            try:
+                shutil.copyfile(src_db, DB_FILE)
+            except Exception as e:
+                print(f"[INIT] Notice: {e}")
 else:
     DB_FILE = os.path.join(BASE_DIR, "portal.db")
     UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 
-os.makedirs(UPLOAD_DIR, exist_ok=True)
+try:
+    os.makedirs(UPLOAD_DIR, exist_ok=True)
+except Exception as e:
+    print(f"[INIT] Upload directory notice: {e}")
 
 # ==============================================================================
 # DATABASE ARCHITECTURE & SCHEMA INITIALIZATION

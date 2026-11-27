@@ -12,7 +12,7 @@ import urllib.error
 import json
 import sys
 
-BASE_URL = "http://localhost:3000"
+BASE_URL = "http://127.0.0.1:3000"
 
 def make_req(path, method="GET", data=None, token=None):
     url = f"{BASE_URL}{path}"

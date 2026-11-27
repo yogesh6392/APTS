@@ -5,7 +5,7 @@ import urllib.parse
 import sys
 import time
 
-BASE_URL = "http://localhost:3000"
+BASE_URL = "http://127.0.0.1:3000"
 
 def request(method, path, data=None, token=None):
     url = f"{BASE_URL}{path}"

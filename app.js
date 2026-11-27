@@ -12,7 +12,7 @@ class APTSClient {
     this.currentUser = null;
     this.currentStudentTab = "sTabDashboard";
     this.currentAdminTab = "aTabDashboard";
-    this.theme = localStorage.getItem("apts_theme") || "dark";
+    this.theme = localStorage.getItem("apts_theme") || "light";
     this.projectsCache = [];
     this.selectedProjectId = null;
     this.institutionSettings = null;
