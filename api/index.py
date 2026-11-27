@@ -35,6 +35,12 @@ class handler(APTSRequestHandler):
         )
         if real_uri:
             self.path = real_uri
+        elif '/api/index.py' in self.path or self.path == '/api':
+            if '?' in self.path:
+                import urllib.parse
+                qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+                if 'path' in qs:
+                    self.path = '/api/' + qs['path'][0].lstrip('/')
 
     def do_GET(self):
         try:

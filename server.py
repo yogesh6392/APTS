@@ -43,6 +43,20 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 # ==============================================================================
 
 def get_db():
+    global DB_FILE
+    # Vercel / Serverless environment check: ensures writable DB in /tmp
+    if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME") or not os.access(BASE_DIR, os.W_OK):
+        tmp_db = "/tmp/portal.db"
+        if not os.path.exists(tmp_db):
+            src_db = os.path.join(BASE_DIR, "portal.db")
+            if os.path.exists(src_db):
+                import shutil
+                try:
+                    shutil.copyfile(src_db, tmp_db)
+                except Exception as e:
+                    print(f"[DB] Copy to /tmp notice: {e}")
+        DB_FILE = tmp_db
+
     conn = sqlite3.connect(DB_FILE, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")

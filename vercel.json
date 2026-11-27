@@ -8,11 +8,6 @@
     {
       "source": "/uploads/(.*)",
       "destination": "/api/index.py"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/$1"
     }
   ]
 }
-
